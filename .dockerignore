@@ -1,0 +1,9 @@
+.git
+.jj
+**/node_modules
+**/dist
+**/.vite
+**/.venv
+**/__pycache__
+**/*.pyc
+*.log

@@ -1,0 +1,9 @@
+[project]
+name = "terraflux-data"
+version = "0.1.0"
+description = "TerraFlux data-build scripts (synthetic MVP dataset generators)."
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.uv]
+package = false

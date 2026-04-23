@@ -1,0 +1,31 @@
+# TerraFlux MVP — containerized dev/preview.
+#
+# Services:
+#   frontend  — builds the SPA and serves it at http://localhost:8080.
+#   data      — one-shot generator that rewrites frontend/public/data/crude_oil.json.
+#               Opt-in via profile so `docker compose up` doesn't re-run it every time.
+#
+# Usage:
+#   docker compose up --build                 # builds + serves the SPA
+#   docker compose --profile build run data   # regenerate the synthetic dataset
+
+services:
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: terraflux-frontend:dev
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  data:
+    profiles: ["build"]
+    build:
+      context: .
+      dockerfile: data/Dockerfile
+    image: terraflux-data:dev
+    volumes:
+      # Mount the frontend data directory so regeneration writes straight to
+      # the source tree on the host.
+      - ./frontend/public/data:/app/frontend/public/data

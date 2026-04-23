@@ -1,0 +1,15 @@
+.jj/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Frontend build artifacts
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+frontend/tsconfig.tsbuildinfo
+
+# uv
+uv.lock.local
+.python-version
