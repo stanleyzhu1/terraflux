@@ -1,0 +1,10 @@
+{
+  "response": {
+    "total": "3",
+    "data": [
+      {"period": "2020-04", "duoarea": "ZEU", "product": "EPCBRENT", "series": "RBRTE", "value": "18.38", "units": "$/BBL"},
+      {"period": "2022-03", "duoarea": "ZEU", "product": "EPCBRENT", "series": "RBRTE", "value": "117.25", "units": "$/BBL"},
+      {"period": "2025-01", "duoarea": "ZEU", "product": "EPCBRENT", "series": "RBRTE", "value": "79.27", "units": "$/BBL"}
+    ]
+  }
+}

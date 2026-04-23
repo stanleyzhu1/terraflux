@@ -13,3 +13,18 @@ frontend/tsconfig.tsbuildinfo
 # uv
 uv.lock.local
 .python-version
+
+.env
+.env.local
+.env.*
+
+# Rust
+backend/target/
+
+# Local SQLite
+backend/data/*.sqlite
+backend/data/*.sqlite-*
+
+# Pytest
+.pytest_cache/
+
