@@ -50,7 +50,7 @@ export function App() {
     }
     let cancelled = false;
     setDataset(null);
-    loadLayerDataset(manifest.data_url)
+    loadLayerDataset(manifest.data_url, manifest.id)
       .then((d) => { if (!cancelled) setDataset(d); })
       .catch((e) => { if (!cancelled) setError(String(e)); });
     return () => { cancelled = true; };

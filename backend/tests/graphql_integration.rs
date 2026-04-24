@@ -150,6 +150,51 @@ async fn timeline_bounds_exposes_min_and_max() {
 }
 
 #[tokio::test]
+async fn layer_bundle_mirrors_frontend_dataset_shape() {
+    let schema = seed().await;
+    let query = r#"{
+        layerBundle(layerId: "crude_oil") {
+          commodityId displayName unitProduction unitFlows unitPrice priceLabel
+          dateStart dateEnd
+          freshness { production trade price note }
+          countries { iso3 name lat lon }
+          production { iso3 date value }
+          flows { from to date value }
+          price { date value }
+        }
+    }"#;
+    let resp = schema.execute(Request::new(query)).await;
+    assert!(resp.errors.is_empty(), "{:?}", resp.errors);
+    let d: Value = resp.data.into_json().unwrap();
+    let b = &d["layerBundle"];
+    assert_eq!(b["commodityId"], "crude_oil");
+    assert_eq!(b["priceLabel"], "Brent");
+    assert_eq!(b["dateStart"], "2022-03");   // MonthKey format
+    assert_eq!(b["dateEnd"], "2023-06");
+
+    // Countries excludes WORLD (type='aggregate') and entries missing coords.
+    let countries = b["countries"].as_array().unwrap();
+    let iso3s: Vec<&str> = countries.iter().map(|c| c["iso3"].as_str().unwrap()).collect();
+    assert!(iso3s.contains(&"RUS"));
+    assert!(iso3s.contains(&"DEU"));
+    assert!(!iso3s.contains(&"WORLD"));
+
+    // Production rows: 2 in 2022-03 (SAU, RUS) + 1 in 2023-06 (RUS).
+    assert_eq!(b["production"].as_array().unwrap().len(), 3);
+    let prod_sau_mar22 = b["production"].as_array().unwrap().iter()
+        .find(|p| p["iso3"] == "SAU" && p["date"] == "2022-03").unwrap();
+    assert_eq!(prod_sau_mar22["value"], 11500.0);
+
+    // Flows: 4 synthetic rows seeded. Format "YYYY-MM".
+    assert_eq!(b["flows"].as_array().unwrap().len(), 4);
+    let first_flow = &b["flows"][0];
+    assert!(first_flow["date"].as_str().unwrap().len() == 7, "expected YYYY-MM");
+
+    // Price: 2 monthly points.
+    assert_eq!(b["price"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn country_returns_null_for_unknown_entity() {
     let schema = seed().await;
     let resp = schema.execute(Request::new(

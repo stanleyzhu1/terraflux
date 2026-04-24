@@ -17,8 +17,7 @@ Every deferred piece from the system design is still deferred:
 
 - No Postgres/PostGIS/TimescaleDB, no Dagster, no dbt, no Redis, no editorial CMS, no events service, no scenario engine, no H3 hex view, no skins, no accounts.
 - Only the **crude oil** layer is wired end-to-end. Electricity and gold show in the rail but are marked "Soon" and gated — this matches the layer-manifest extensibility pattern from the design spec (§6.1), so adding them later is additive.
-- **Flows are still synthetic.** Production and Brent price are live EIA; bilateral trade requires a Comtrade Plus subscription that the MVP doesn't have, so `frontend/public/data/crude_oil.json` continues to supply flow rows (directionally plausible, clearly flagged in UI).
-- Frontend still reads the static JSON. Wiring it to the new GraphQL API is the next step; the `queries.ts` shape was deliberately built to match the resolvers, so it's a thin swap.
+- **Flows are still synthetic.** Production and Brent price are live EIA; bilateral trade requires a Comtrade Plus subscription that the MVP doesn't have, so the SQLite `flows` table is seeded from the bundled synthetic dataset (directionally plausible, clearly flagged in UI).
 
 ## Stack
 
@@ -70,6 +69,18 @@ cargo run                            # serves http://localhost:8081
 # GraphiQL UI: open http://localhost:8081/graphiql
 ```
 
+Frontend pointed at the live API:
+
+```
+# In one terminal:
+cd backend && cargo run
+# In another:
+cd frontend
+VITE_API_URL=http://localhost:8081 npm run dev   # http://localhost:5173
+```
+
+When `VITE_API_URL` is set, `src/data/loader.ts` issues a `layerBundle` GraphQL query against the Rust API; otherwise it falls back to `/data/crude_oil.json`. The UX is identical either way — only the data source changes.
+
 Synthetic dataset regeneration (used for seeding flows):
 
 ```
@@ -90,10 +101,11 @@ The `data` service is opt-in via compose profile so the usual `up` doesn't re-ru
 - **Verified frontend:** type check, production build, 15 passing Vitest tests (URL ↔ state round-trip; `worldState` / `countryDetail` / date helpers; dataset shape and directional correctness like "Brent < \$25 in 2020-04", "Russia → Germany flow collapses > 90% by 2024"), dev server responds 200 on `/`, `/src/main.tsx`, and `/data/crude_oil.json`.
 - **Verified backend:**
   - 5 Python unit tests (adapter parsing, pagination, Comtrade gating, upsert idempotency) — `uv run pytest tests/`.
-  - 5 Rust integration tests (layers, worldState, country ranking, bounds, null-for-unknown) — `cargo test`.
+  - 6 Rust integration tests (layers, worldState, country ranking, bounds, null-for-unknown, layerBundle) — `cargo test`.
   - Live EIA fetch produced 135 Brent rows (Mar 2022 = \$117.25 ✓) and 4,620 production rows across 35 countries.
   - Running Rust API serves real GraphQL: `worldState(2022-03-01)` returns 35 country metrics + 88 flows + real Brent; `country(RUS, 2022-03-01)` correctly ranks CHN > TUR > DEU > ITA > NLD with EIA-sourced Russia production ~11,260 kb/d.
   - Production caveat: EIA product 55 is "Crude oil, NGPL, and other liquids" so "production" is total-liquids, not crude-only. Fix is to switch to `productId=53` in a follow-up if strict crude is needed.
+- **Verified frontend ↔ API wire:** 4 loader vitest tests cover static-JSON fallback, GraphQL path with env injection, trailing-slash handling, and error surfacing. Production build with `VITE_API_URL=http://localhost:8081` bakes the URL into the bundle (grep-confirmed) and serves 200 on both `/` and the main JS asset. `layerBundle` resolver end-to-end returns 35 countries + 4,620 production rows + 12,016 flow rows + 135 price rows.
 - **Not verified without a browser:** visual rendering, arc animation, click-to-drill, timeline scrub. Quick manual check list:
   1. Map loads — countries filled amber-graded by production, arcs visible.
   2. Click Germany — right panel shows top import sources; click Russia in that list → map re-focuses on Russia.
@@ -134,12 +146,12 @@ terraflux/
 
 ## Path to the real architecture
 
-Large chunks of the system-design spec are now in place (ingestion adapters, Rust+GraphQL API, hexagonal layout). What's left on the way to v1:
+Most of the system-design spec is now in place (ingestion adapters, Rust+GraphQL API, hexagonal layout, frontend wired to the API). What's left on the way to v1:
 
-1. **Wire the frontend to the API.** Replace `frontend/src/data/loader.ts` with a GraphQL client (`urql`) and turn `queries.ts` into thin call sites. Backend is ready at `http://localhost:8081/graphql`.
-2. **Real bilateral flows.** Provision a UN Comtrade Plus subscription (or implement an Eurostat / US Census fallback). Adapter already in place: `ingestion/adapters/comtrade.py`.
-3. **Migrate SQLite → Postgres + PostGIS + TimescaleDB.** Translate `ingestion/storage/schema.sql` (hypertable for `observations`, GEOMETRY column on `entities`). Update `backend/src/repository/mod.rs` queries — most are vanilla SQL and port directly.
+1. **Real bilateral flows.** Provision a UN Comtrade Plus subscription (or implement an Eurostat / US Census fallback). Adapter already in place: `ingestion/adapters/comtrade.py`.
+2. **Migrate SQLite → Postgres + PostGIS + TimescaleDB.** Translate `ingestion/storage/schema.sql` (hypertable for `observations`, GEOMETRY column on `entities`). Update `backend/src/repository/mod.rs` queries — most are vanilla SQL and port directly.
+3. **Deploy.** Fly.io for the Rust API + Cloudflare Pages for the frontend is the fastest path. One GitHub Actions workflow per service.
 4. **Scheduler.** Wrap the Python CLI as Dagster assets (`eia_brent` is already an asset-sized unit) and set up daily cron.
-5. **Caching + CDN.** Wrap hot GraphQL queries with Redis (keyed by `layer + date + view`).
+5. **Caching + CDN.** Wrap hot GraphQL queries with Redis (keyed by `layer + date + view`). The frontend already does a single bulk fetch per layer load, so CDN-edge caching that single query gets you most of the way.
 6. **Editorial CMS.** MDX-in-git → build step → `events` / `country_notes` tables.
 7. **Additional layers.** Electricity (EIA-930 + ENTSO-E) and Gold (IMF IFS + LBMA) drop in via the existing manifest pattern (`src/layers/registry.ts` on the frontend, `domain::layers_registry` on the backend).

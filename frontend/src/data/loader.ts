@@ -2,15 +2,26 @@ import type { FeatureCollection, MultiPolygon, Polygon } from 'geojson';
 import { feature } from 'topojson-client';
 import type { Topology } from 'topojson-specification';
 import type { LayerDataset, CountryFeatureProperties } from './types';
+import { loadLayerDatasetFromApi } from './api';
 
 export type CountryGeo = FeatureCollection<Polygon | MultiPolygon, CountryFeatureProperties>;
 
 /** Map world-atlas numeric country codes (ISO 3166-1 numeric) → ISO3. */
 import iso3166 from './iso3166';
 
-export async function loadLayerDataset(url: string): Promise<LayerDataset> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Failed to load ${url}: ${res.status}`);
+/** Read the layer dataset. If VITE_API_URL is configured, use the Rust
+ *  GraphQL API; otherwise fall back to the bundled static JSON so
+ *  frontend-only demos still work. */
+export async function loadLayerDataset(
+  staticUrl: string,
+  layerId: string,
+): Promise<LayerDataset> {
+  const apiBase = import.meta.env.VITE_API_URL as string | undefined;
+  if (apiBase) {
+    return loadLayerDatasetFromApi(`${apiBase.replace(/\/$/, '')}/graphql`, layerId);
+  }
+  const res = await fetch(staticUrl);
+  if (!res.ok) throw new Error(`Failed to load ${staticUrl}: ${res.status}`);
   return res.json();
 }
 

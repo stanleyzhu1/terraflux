@@ -88,6 +88,67 @@ pub struct TimelineBoundsGql {
     pub end: NaiveDate,
 }
 
+// ---- bulk bundle (matches the frontend's static LayerDataset shape) -------
+
+#[derive(SimpleObject, Clone)]
+pub struct CountryMetaGql {
+    pub iso3: ID,
+    pub name: String,
+    pub lat: f64,
+    pub lon: f64,
+}
+
+#[derive(SimpleObject, Clone)]
+pub struct ProductionPointGql {
+    pub iso3: ID,
+    pub date: String,    // MonthKey "YYYY-MM"
+    pub value: f64,
+}
+
+#[derive(SimpleObject, Clone)]
+pub struct FlowPointGql {
+    pub from: ID,
+    pub to: ID,
+    pub date: String,
+    pub value: f64,
+}
+
+#[derive(SimpleObject, Clone)]
+pub struct PricePointGql {
+    pub date: String,
+    pub value: f64,
+}
+
+#[derive(SimpleObject, Clone)]
+pub struct FreshnessGql {
+    pub production: String,
+    pub trade: String,
+    pub price: String,
+    pub note: Option<String>,
+}
+
+#[derive(SimpleObject, Clone)]
+pub struct LayerBundleGql {
+    pub commodity_id: ID,
+    pub display_name: String,
+    pub unit_production: String,
+    pub unit_flows: String,
+    pub unit_price: String,
+    pub price_label: String,
+    pub date_start: String,
+    pub date_end: String,
+    pub freshness: FreshnessGql,
+    pub countries: Vec<CountryMetaGql>,
+    pub production: Vec<ProductionPointGql>,
+    pub flows: Vec<FlowPointGql>,
+    pub price: Vec<PricePointGql>,
+}
+
+fn month_key(d: NaiveDate) -> String {
+    use chrono::Datelike;
+    format!("{:04}-{:02}", d.year(), d.month())
+}
+
 // ---- conversions ----------------------------------------------------------
 
 impl From<Entity> for EntityGql {
@@ -231,6 +292,91 @@ impl QueryRoot {
         Ok(repo.month_bounds(commodity).await?.map(|(start, end)| TimelineBoundsGql {
             layer_id, start, end,
         }))
+    }
+
+    /// Bulk dataset for a layer — mirrors the frontend's static JSON shape.
+    /// Used to swap the `/data/crude_oil.json` loader over to GraphQL with
+    /// minimum client-side churn. Prefer the granular resolvers when you
+    /// only need one slice.
+    async fn layer_bundle(
+        &self,
+        ctx: &Context<'_>,
+        layer_id: ID,
+    ) -> async_graphql::Result<LayerBundleGql> {
+        let repo = ctx.data::<SqliteRepo>()?;
+        let commodity = commodity_for_layer(layer_id.as_str())?;
+
+        let layer = layers_registry()
+            .into_iter()
+            .find(|l| l.id == layer_id.as_str())
+            .ok_or_else(|| async_graphql::Error::new("unknown layer"))?;
+
+        let countries = repo.all_countries().await?
+            .into_iter()
+            .filter(|e| e.lat.is_some() && e.lon.is_some())
+            .map(|e| CountryMetaGql {
+                iso3: e.entity_id.into(),
+                name: e.display_name,
+                lat: e.lat.unwrap_or(0.0),
+                lon: e.lon.unwrap_or(0.0),
+            })
+            .collect();
+
+        let prod_obs = repo.all_observations(commodity, "production_kbd").await?;
+        let production: Vec<ProductionPointGql> = prod_obs
+            .into_iter()
+            .map(|o| ProductionPointGql {
+                iso3: o.entity_id.into(),
+                date: month_key(o.ts),
+                value: o.value,
+            })
+            .collect();
+
+        let flow_rows = repo.all_flows(commodity).await?;
+        let flows: Vec<FlowPointGql> = flow_rows
+            .into_iter()
+            .map(|f| FlowPointGql {
+                from: f.source_entity.into(),
+                to: f.dest_entity.into(),
+                date: month_key(f.period_start),
+                value: f.volume,
+            })
+            .collect();
+
+        let price_obs = repo.all_observations(commodity, "price_brent").await?;
+        let price: Vec<PricePointGql> = price_obs
+            .into_iter()
+            .map(|o| PricePointGql { date: month_key(o.ts), value: o.value })
+            .collect();
+
+        let (date_start, date_end) = match repo.month_bounds(commodity).await? {
+            Some((a, b)) => (month_key(a), month_key(b)),
+            None => (String::new(), String::new()),
+        };
+
+        Ok(LayerBundleGql {
+            commodity_id: commodity.into(),
+            display_name: layer.display_name,
+            unit_production: "kbd".into(),
+            unit_flows: "kbd".into(),
+            unit_price: "USD/bbl".into(),
+            price_label: layer.price_label.unwrap_or_else(|| "price".into()),
+            date_start,
+            date_end,
+            freshness: FreshnessGql {
+                production: "live".into(),
+                trade: "synthetic (MVP)".into(),
+                price: "live".into(),
+                note: Some(
+                    "Brent price + country production are live EIA. Bilateral flows \
+                     are synthetic until Comtrade Plus is provisioned.".into(),
+                ),
+            },
+            countries,
+            production,
+            flows,
+            price,
+        })
     }
 }
 

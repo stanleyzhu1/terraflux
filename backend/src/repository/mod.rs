@@ -90,6 +90,41 @@ impl SqliteRepo {
         }).collect())
     }
 
+    pub async fn all_observations(
+        &self,
+        commodity_id: &str,
+        metric: &str,
+    ) -> Result<Vec<Observation>> {
+        let rows = sqlx::query_as::<_, (NaiveDate, String, String, String, f64, String, String)>(
+            "SELECT ts, entity_id, commodity_id, metric, value, unit, source_id \
+             FROM observations WHERE commodity_id = ? AND metric = ? ORDER BY ts, entity_id",
+        )
+        .bind(commodity_id)
+        .bind(metric)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|r| Observation {
+            ts: r.0, entity_id: r.1, commodity_id: r.2, metric: r.3,
+            value: r.4, unit: r.5, source_id: r.6,
+        }).collect())
+    }
+
+    pub async fn all_flows(&self, commodity_id: &str) -> Result<Vec<Flow>> {
+        let rows = sqlx::query_as::<_, (NaiveDate, NaiveDate, String, String, String, f64, String, String)>(
+            "SELECT period_start, period_end, source_entity, dest_entity, \
+                    commodity_id, volume, unit, source_id \
+             FROM flows WHERE commodity_id = ? ORDER BY period_start, source_entity, dest_entity",
+        )
+        .bind(commodity_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|r| Flow {
+            period_start: r.0, period_end: r.1,
+            source_entity: r.2, dest_entity: r.3,
+            commodity_id: r.4, volume: r.5, unit: r.6, source_id: r.7,
+        }).collect())
+    }
+
     pub async fn observations_for_entity(
         &self,
         entity_id: &str,

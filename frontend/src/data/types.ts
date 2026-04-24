@@ -6,8 +6,9 @@ export interface CountryMeta {
   name: string;
   lat: number;
   lon: number;
-  prod_base_kbd: number;
-  prod_drift_pct_yr: number;
+  // Only emitted by the synthetic data generator; the GraphQL API omits them.
+  prod_base_kbd?: number;
+  prod_drift_pct_yr?: number;
 }
 
 export interface ProductionRow { iso3: Iso3; date: MonthKey; value: number; }
